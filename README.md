@@ -1,6 +1,6 @@
 # Steiner Forest Problem Solver
 
-A C++ implementation of heuristic strategies for solving the **Steiner Forest Problem (SFP)**. This project focuses on constructive heuristics, refinement heuristics, and advanced metaheuristics (GRASP, VNS, and AM-VNS) to find low-cost solutions for connecting multiple terminal pairs in a graph.
+A C++ implementation of heuristic strategies for solving the **Steiner Forest Problem (SFP)**. This project focuses on constructive heuristics, refinement heuristics, and advanced metaheuristics (GRASP, LNS, and AM-VNS) to find low-cost solutions for connecting multiple terminal pairs in a graph.
 
 -----
 ## Based on Research
@@ -16,18 +16,7 @@ This implementation is based on the work presented in the paper:
 
 The solver employs a robust multi-phase metaheuristic approach:
 1.  **Constructive Phase:** Generates an initial feasible solution using a randomized greedy algorithm controlled by an alpha parameter (Restricted Candidate List).
-2.  **Local Search & VNS:** Refines the solution using a "Destroy and Repair" strategy. It leverages Variable Neighborhood Search (VNS) by increasing the destruction magnitude to escape local optima.
-3.  **Adaptive Memory VNS (AM-VNS):** An advanced hybrid solver utilizing state partitioning (GOOD, BAD, UGLY edges) to systematically explore and intensify the search space.
-
-## Key Features
-
-* **Multiple Metaheuristics:** Run the solver using Pure GRASP, GRASP+VNS, or the state-of-the-art AM-VNS.
-* **Advanced Local Search (Shock Wave Mechanism):** 
-    * **Destroy and Repair:** Iteratively removes edges and reconnects broken components using shortest paths (Dijkstra).
-    * **Cascading Disconnections:** Controlled by `delta` parameters, the algorithm creates localized "shock waves" to disconnect competing terminal pairs, allowing the topology to evolve fundamentally.
-* **Efficiency:** Uses Disjoint Set Union (DSU) for fast connectivity queries and an incremental cost update system.
-* **High Performance:** Written in modern C++17 with custom graph data structures, optimized memory management, and stochastic components.
-* **IRACE Tuning Integration:** Built-in support to output minimal data specifically for automated parameter tuning via the IRACE package.
+2.  **Local Search & LNS:** Refines the solution using a "Destroy and Repair" strategy. It leverages Large Neighborhood Search (LNS) by hubs destruction to escape local optimal.
 
 -----
 ## Project Structure
@@ -74,22 +63,19 @@ cmake --build . --config Release
 
 The executable `steiner_forest` provides a CLI interface for running the different metaheuristics and tuning modes.
 
-### 1. Solving with AM-VNS (Recommended)
-Runs the Adaptive Memory Variable Neighborhood Search. You can control the `alpha` (constructive randomness), `delta1` (Diversification shockwave), `delta2` (Intensification shockwave), and the number of iterations.
+### 1. Solving with LNS (Recommended)
+Runs with Large Neighborhood Search. You can control the `alpha` (constructive randomness).
 
 ```bash
-./steiner_forest --AMVNS -f data/instance.stp -a 1.0 -d 3 -D 2 -i 100
+./steiner_forest --HUB -f data/instance.stp -a 1.0 -d 3 -D 2 -i 100
 ```
 
-### 2. Solving with standard GRASP or VNS
-You can trigger the standard GRASP or the GRASP+VNS implementations. They use a single `-d` parameter for the Local Search phase.
+### 2. Solving with standard GRASP
+You can trigger the standard GRASP. They use a single `-d` parameter for the Local Search phase.
 
 ```bash
 # Pure GRASP (Constructive + Local Search)
-./steiner_forest --GRASP -f data/instance.stp -a 1.0 -d 2 -i 50
-
-# GRASP + VNS
-./steiner_forest --VNS -f data/instance.stp -a 1.0 -d 3 -i 100
+./steiner_forest --GRASP -f data/instance.stp -a 1.0 -i 50
 ```
 
 ### 3. IRACE Tuning Mode
