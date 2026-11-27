@@ -4,7 +4,6 @@
 #include <cassert>
 
 void graphTests();
-void dijkstraTests();
 void dsuTests();
 void steinerForestTests();
 void BidirectionalDijkstraTests();

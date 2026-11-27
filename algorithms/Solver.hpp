@@ -93,7 +93,7 @@ class GRASPLocalSearch : public LocalSearchStrategy {
 };
 
 /**
- * @class KeyPathLocalSearch
+ * @class HubBreakingLocalSearch
  */
 class HubBreakingLocalSearch : public LocalSearchStrategy {
  private:
@@ -104,7 +104,7 @@ class HubBreakingLocalSearch : public LocalSearchStrategy {
       : dijkstra(externalDijkstra) {}
 
   bool optimize(SFPSolution* solution) override;
-  std::string getName() const override { return "GRASP_LS"; }
+  std::string getName() const override { return "HUB_LS"; }
 };
 
 /**

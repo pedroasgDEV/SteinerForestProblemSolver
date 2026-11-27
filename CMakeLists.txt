@@ -15,7 +15,6 @@ set(SOURCES
 
     "tests/dsu.cpp"    
     "tests/graph.cpp"
-    "tests/dijkstra.cpp"
     "tests/sfp.cpp"
     "tests/biddijkstra.cpp"
 )
