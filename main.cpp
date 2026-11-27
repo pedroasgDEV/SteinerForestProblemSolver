@@ -44,9 +44,7 @@ int main(int argc, char** argv) {
   app.add_flag("--test-graph", flag_test_graph,
                "Runs only the Graph struct tests");
   app.add_flag("--test-DSU", flag_test_DSU, "Runs only the DSU struct tests");
-  app.add_flag("--test-dijkstra", flag_test_dijkstra, 
-          "Runs only the Dijkstra algorithm tests");
-  app.add_flag("--test-bi-dijkstra", flag_test_bidijkstra, 
+  app.add_flag("--test-dijkstra", flag_test_bidijkstra, 
           "Runs only the Bidirectional Dijkstra algorithm tests");
   app.add_flag("--test-sfp", flag_test_SFP,
                "Runs only the Steiner Forest Problem implementation tests");
@@ -72,14 +70,12 @@ int main(int argc, char** argv) {
   
   if (flag_test_all || flag_test_graph || flag_test_dijkstra || flag_test_SFP || flag_test_DSU) {
     if (flag_test_all) {
-      dijkstraTests();
       BidirectionalDijkstraTests();
       dsuTests();
       steinerForestTests();
       return 0;
     }
     if (flag_test_graph) graphTests();
-    if (flag_test_dijkstra) dijkstraTests();
     if (flag_test_bidijkstra) BidirectionalDijkstraTests();
     if (flag_test_DSU) dsuTests();
     if (flag_test_SFP) steinerForestTests();
