@@ -54,3 +54,6 @@ tuning/c*.stderr
 sbpo-env/
 __pycache__/
 .ipynb_checkpoints/
+experiments/rapid_constuctive/greedy_constructor.json
+experiments/ttt/TTT_cross_data.json
+experiments/rapid_constuctive/combined_data.json
