@@ -61,7 +61,7 @@ int SFPSolution::insert(const int edge_id, const int pair_id) {
     bitmask[edge_id] = 1;
     if (reverse_id != -1) {
       edges[reverse_id] = active_idx;
-      bitmask[reverse_id] = active_idx;
+      bitmask[reverse_id] = 1;
     }
 
     currentCost += graph_edge.weight;

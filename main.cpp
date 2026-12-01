@@ -54,10 +54,14 @@ int main(int argc, char** argv) {
   int maxIter = 1;
   bool flag_grasp = false;
   bool flag_hubBreak = false;
+  bool flag_sa = false;
+  bool flag_guideSa = false;
   bool flag_rapid = false;
 
   app.add_flag("--GRASP", flag_grasp, "Runs GRASP-SFP metaheuristic");
   app.add_flag("--HUB", flag_hubBreak, "Runs GRASP and Hubs Break metaheuristic");
+  app.add_flag("--SA", flag_sa, "Runs Simulated Annealing metaheuristic");
+  app.add_flag("--GUIDE-SA", flag_guideSa, "Runs Instability-Guided Simulated Annealing metaheuristic");
   app.add_flag("-r,--rapid", flag_rapid, "Runs with a rapid constructive heuristic");
   app.add_option("-f,--file", input_file, "Path to a single .stp file to solve")
       ->check(CLI::ExistingFile);
@@ -91,27 +95,41 @@ int main(int argc, char** argv) {
     try { file >> problem;} 
     catch (const std::exception& e) { panic("Error parsing file\n" + std::string(e.what())); }
     
-    if(!flag_grasp && !flag_hubBreak){
-        static std::random_device rd; static std::mt19937 rng(rd()); 
-        
-        std::unique_ptr<ConstructiveStrategy> generate;
-        if(flag_rapid) generate = std::make_unique<ConstructiveHeuristic>(rng, nullptr); 
-        else generate = std::make_unique<GRASPConstructiveHeuristic>(rng, nullptr, alpha);
-        
-        auto start = std::chrono::high_resolution_clock::now();
-        auto solution = generate->generate(&problem);
-        auto end = std::chrono::high_resolution_clock::now();
-        
-        if(!solution.isFeasible()) panic("No valid solution was found.");
-        double timeMs = std::chrono::duration<double, std::milli>(end - start).count();
-        std::cout << 0 << " " << std::fixed << std::setprecision(3) << timeMs << " " << (int) solution.getCurrentCost() << std::endl;
-    }
+    int selectedSolvers = flag_grasp + flag_hubBreak + flag_sa + flag_guideSa;
+    if (selectedSolvers > 1) panic("Select only one metaheuristic flag at a time.");
+
+    if (selectedSolvers == 0) {
+      static std::random_device rd;
+      static std::mt19937 rng(rd());
+
+      std::unique_ptr<ConstructiveStrategy> generate;
+      if (flag_rapid)
+        generate = std::make_unique<ConstructiveHeuristic>(rng, nullptr);
+      else
+        generate = std::make_unique<GRASPConstructiveHeuristic>(rng, nullptr, alpha);
+
+      auto start = std::chrono::high_resolution_clock::now();
+      auto solution = generate->generate(&problem);
+      auto end = std::chrono::high_resolution_clock::now();
+
+      if (!solution.isFeasible()) panic("No valid solution was found.");
+      double timeMs = std::chrono::duration<double, std::milli>(end - start).count();
+      std::cout << 0 << " " << std::fixed << std::setprecision(3) << timeMs
+                << " " << (int)solution.getCurrentCost() << std::endl;
+    } 
     else {
-        std::unique_ptr<SolverStrategy> metaheuristic;
-        if (flag_grasp) metaheuristic = std::make_unique<Metaheuristics<GRASPLocalSearch>>(&problem, maxIter, alpha, flag_rapid);
-        else metaheuristic = std::make_unique<Metaheuristics<HubBreakingLocalSearch>>(&problem, maxIter, alpha, flag_rapid);
-        auto solution = metaheuristic->solve();
-        if(!solution.isFeasible()) panic("No valid solution was found.");
+      std::unique_ptr<SolverStrategy> metaheuristic;
+      if (flag_grasp)
+        metaheuristic = std::make_unique<Metaheuristics<GRASPLocalSearch>>(&problem, maxIter, alpha, flag_rapid);
+      else if (flag_hubBreak)
+        metaheuristic = std::make_unique<Metaheuristics<HubBreakingLocalSearch>>(&problem, maxIter, alpha, flag_rapid);
+      else if (flag_sa)
+        metaheuristic = std::make_unique<Metaheuristics<SALocalSearch>>(&problem, maxIter, alpha, flag_rapid);
+      else if (flag_guideSa)
+        metaheuristic = std::make_unique<Metaheuristics<GuideSALocalSearch>>(&problem, maxIter, alpha, flag_rapid);
+
+      auto solution = metaheuristic->solve();
+      if (!solution.isFeasible()) panic("No valid solution was found.");
     }
     
     return 0;
