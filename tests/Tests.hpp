@@ -4,8 +4,8 @@
 #include <cassert>
 
 void graphTests();
-void dsuTests();
-void steinerForestTests();
-void BidirectionalDijkstraTests();
+//void dsuTests();
+//void steinerForestTests();
+//void BidirectionalDijkstraTests();
 
 #endif

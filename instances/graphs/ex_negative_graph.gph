@@ -1,0 +1,8 @@
+NAME	ex_negative_graph
+NODES	5
+EDGES	4
+TYPE	SOURCE	TARGET	WEIGHT
+U	0	2	-45
+U	1	0	-30.2
+U	2	4	5
+U	3	1	60

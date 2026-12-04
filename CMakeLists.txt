@@ -7,16 +7,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED True)
 set(SOURCES
     "main.cpp"
 
-    "algorithms/constructive.cpp"
-    "algorithms/localSearch.cpp"
-    
-    "models/problem.cpp"
-    "models/solution.cpp"
-
-    "tests/dsu.cpp"    
     "tests/graph.cpp"
-    "tests/sfp.cpp"
-    "tests/biddijkstra.cpp"
 )
 
 add_executable(steiner_forest ${SOURCES})
@@ -24,9 +15,6 @@ add_executable(steiner_forest ${SOURCES})
 target_include_directories(steiner_forest PRIVATE
     ${CMAKE_SOURCE_DIR}
     ${CMAKE_SOURCE_DIR}/utils
-    ${CMAKE_SOURCE_DIR}/tests
-    ${CMAKE_SOURCE_DIR}/algorithms
-    ${CMAKE_SOURCE_DIR}/models
 )
 
 if(MSVC)
