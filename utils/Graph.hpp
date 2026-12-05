@@ -19,6 +19,13 @@
 #include <vector>
 #include <cstddef>
 
+
+/**
+ * @class GraphIO
+ * @brief Fast serializer and deserializer for Graph and GraphMetrics (.gpm format).
+ */
+class GraphIO;
+
 // ============================================================================
 // Core CSR Edge Structures
 // ============================================================================
@@ -60,6 +67,8 @@ struct Edge {
  */
 class Graph {
  private:
+  friend class GraphIO;
+  
   std::string name;                ///< Instance identifier from the NAME header.
   std::vector<int> ptrs;           ///< CSR row offset array of size (nNodes + 1).
   std::vector<Edge> edges;         ///< Contiguous array of CSR edges of size nEdges.
@@ -326,12 +335,20 @@ class Graph {
       if (!(iss >> token)) continue;
 
       if (!readingEdges) {
-        if (token == "NAME") iss >> graphName;
+        if (token == "NAME") {
+          std::string rest;
+          std::getline(iss, rest);
+          size_t first = rest.find_first_not_of(" \t\r");
+          if (first != std::string::npos) {
+            size_t last = rest.find_last_not_of(" \t\r");
+            graphName = rest.substr(first, last - first + 1);
+          }
+        }
         else if (token == "NODES") iss >> numNodes;
         else if (token == "EDGES") {
           if (iss >> expectedEdges && expectedEdges > 0)
             rawEdges.reserve(static_cast<size_t>(expectedEdges));
-        } 
+        }
         else if (token == "TYPE") readingEdges = true;
       } 
       else
