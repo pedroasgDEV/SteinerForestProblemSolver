@@ -162,7 +162,6 @@ class SFPProblem {
   std::string getName() const { return instanceName; }
   void setName(const std::string name) { instanceName = name; }
 
-  // Overloads
   /**
    * @brief Overload of the input operator to parse the specific file format.
    * * Format expected:

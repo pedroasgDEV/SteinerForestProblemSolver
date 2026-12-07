@@ -1,192 +1,396 @@
+/**
+ * @file Graph.hpp
+ * @brief Immutable Compressed Sparse Row (CSR) static graph representation.
+ * @details Supports undirected, directed, mixed, weighted, unweighted, and
+ *          negative-weight static graphs. Designed for high cache locality
+ *          via a 16-byte Edge struct and two-pass counting-sort construction.
+ */
+
 #ifndef GRAPH_HPP
 #define GRAPH_HPP
 
 #include <algorithm>
-#include <ostream>
-#include <queue>
+#include <iomanip>
+#include <iostream>
+#include <sstream>
 #include <stdexcept>
+#include <string>
+#include <utility>
 #include <vector>
+#include <cstddef>
+
 
 /**
- * @struct Edge
- * @brief Represents an edge from the graph.
- * Optimized for SFP Metaheuristic: contains direct pointers to source and
- * reverse edge.
+ * @class GraphIO
+ * @brief Fast serializer and deserializer for Graph and GraphMetrics (.gpm format).
  */
-struct Edge {
-  int source;          ///< ID of the source node
-  int target;          ///< ID of the target node
-  int reverseEdgePtr;  ///< Index of the reverse edge. -1 if is not alocated yet.
-  float weight;        ///< The weight of this edge
+class GraphIO;
+
+// ============================================================================
+// Core CSR Edge Structures
+// ============================================================================
+
+/**
+ * @struct RawEdge
+ * @brief Temporary edge record used during parsing and CSR construction.
+ */
+struct RawEdge {
+  int source;     ///< 0-indexed source vertex ID.
+  int target;     ///< 0-indexed target vertex ID.
+  float weight;   ///< Edge weight (may be negative).
+  bool directed;  ///< True if directed ('D'), false if undirected ('U').
 };
 
 /**
- * @struct Graph
- * @brief Struct defining a graph to SFP using CSR (Compressed Sparse Row).
+ * @struct Edge
+ * @brief Compact 16-byte CSR edge entry (4 edges per 64-byte cache line).
+ * @details Optimized for metaheuristic traversal with direct access to source,
+ *          target, reverse twin index, and edge weight.
  */
-struct Graph {
-  std::vector<int> ptrs;     ///< CSR row pointers.
-  std::vector<Edge> edges;   ///< Contiguous array containing all graph edges.
-  float totalWeight;         ///< The sum of all weight of this graph
-  int nNodes, nEdges;  ///< the number of nodes and edges of this graph
+struct Edge {
+  int source;          ///< ID of the source node.
+  int target;          ///< ID of the target node.
+  int reverseEdgePtr;  ///< CSR index of the reverse edge, or -1 for directed edges.
+  float weight;        ///< Weight associated with this edge.
+};
+
+// ============================================================================
+// Main Static CSR Graph Class
+// ============================================================================
+
+/**
+ * @class Graph
+ * @brief Immutable Compressed Sparse Row (CSR) representation of a static graph.
+ * @details Built in two linear passes via counting sort without nested adjacency
+ *          vectors. Exposes read-only accessors for metaheuristics and external
+ *          topological analysis modules (such as GraphMetrics).
+ */
+class Graph {
+ private:
+  friend class GraphIO;
+  
+  std::string name;                ///< Instance identifier from the NAME header.
+  std::vector<int> ptrs;           ///< CSR row offset array of size (nNodes + 1).
+  std::vector<Edge> edges;         ///< Contiguous array of CSR edges of size nEdges.
+
+  double totalWeight = 0.0;        ///< Sum of weights across all logical edges.
+  float minEdgeWeight = 0.0f;      ///< Minimum logical edge weight (0.0 if no edges).
+  float maxEdgeWeight = 0.0f;      ///< Maximum logical edge weight (0.0 if no edges).
+
+  int nNodes = 0;                  ///< Number of vertices V.
+  int nEdges = 0;                  ///< Number of stored CSR edge entries.
+  int nLogicalEdges = 0;           ///< Number of logical edges declared in the instance.
+
+  bool directed = false;           ///< True if all edges are directed ('D').
+  bool mixed = false;              ///< True if both 'U' and 'D' edges are present.
+  bool weighted = false;           ///< True if any edge weight differs from 1.0.
+  bool negativeWeights = false;    ///< True if any edge has a negative weight.
+  bool selfLoops = false;          ///< True if any edge has source == target.
+  bool parallelEdges = false;      ///< True if duplicate targets exist in any CSR row.
 
   /**
-   * @brief Construtor Raw Data -> CSR.
-   * @param nNodes Number of nodes.
-   * @param edgeList tuple vector {origin:int, target:int, weight:float}.
+   * @brief Builds the static CSR representation directly from raw edges using
+   *        a two-pass counting sort and links reverse pointers on the fly
+   *        during in-place row sorting
+   * @param rawEdges  List of raw edges (0-indexed).
+   * @param numNodes  Total number of vertices (must be positive).
+   * @param graphName Instance identifier.
+   * @throws std::runtime_error If @p numNodes <= 0 or any edge endpoint is out of bounds.
    */
-  Graph(const std::vector<std::tuple<int, int, float>>& edgeList,
-        const int nNodes)
-      : totalWeight(0.0f), nNodes(nNodes), nEdges(edgeList.size() * 2) {
-    if (nNodes <= 0)
-      throw std::runtime_error("\t\tNumber of nodes must be positive.");
-    if (edgeList.empty())
-      throw std::runtime_error("\t\tedgeList cannot be empty");
+  void buildCSR(const std::vector<RawEdge>& rawEdges, int numNodes, std::string graphName) {
+    if (numNodes <= 0) throw std::runtime_error("Number of nodes must be positive.");
 
-    // Temporary Adjacency List
-    struct TempEdge {
-      int target;
-      float weight;
-    };
-    std::vector<std::vector<TempEdge>> adj(nNodes);
+    name = std::move(graphName);
+    nNodes = numNodes;
+    nLogicalEdges = static_cast<int>(rawEdges.size());
+    totalWeight = 0.0;
+    minEdgeWeight = rawEdges.empty() ? 0.0f : rawEdges[0].weight;
+    maxEdgeWeight = rawEdges.empty() ? 0.0f : rawEdges[0].weight;
 
-    double tempTotalWeight = 0;
+    directed = false;
+    mixed = false;
+    weighted = false;
+    negativeWeights = false;
+    selfLoops = false;
+    parallelEdges = false;
 
-    for (const auto& edge : edgeList) {
-      int origin = std::get<0>(edge);
-      int target = std::get<1>(edge);
-      float weight = std::get<2>(edge);
+    bool hasDir = false;
+    bool hasUndir = false;
+    ptrs.assign(nNodes + 1, 0);
 
-      if (origin < 0 || origin >= nNodes || target < 0 || target >= nNodes)
-        throw std::runtime_error("\t\tEdge index out of bounds.");
+    // Validate endpoints, collect intrinsic stats, and count CSR row degrees
+    for (const auto& e : rawEdges) {
+      if (e.source < 0 || e.source >= nNodes || e.target < 0 || e.target >= nNodes)
+        throw std::runtime_error("Edge index out of bounds.");
 
-      adj[origin].push_back({target, weight});
-      adj[target].push_back({origin, weight});
-      tempTotalWeight += weight;
+      totalWeight += e.weight;
+      if (e.weight < minEdgeWeight) minEdgeWeight = e.weight;
+      if (e.weight > maxEdgeWeight) maxEdgeWeight = e.weight;
+      if (e.weight < 0.0f) negativeWeights = true;
+      if (e.weight != 1.0f) weighted = true;
+
+      if (e.directed) {
+        hasDir = true;
+        ptrs[e.source + 1]++;
+      } 
+      else {
+        hasUndir = true;
+        ptrs[e.source + 1]++;
+        if (e.source != e.target) ptrs[e.target + 1]++;
+      }
+
+      if (e.source == e.target) selfLoops = true;
     }
 
-    // Flattening to CSR
-    ptrs.reserve(nNodes + 1);
-    edges.reserve(nEdges);
-    ptrs.push_back(0);
+    directed = hasDir && !hasUndir;
+    mixed = hasDir && hasUndir;
 
-    for (int i = 0; i < nNodes; i++) {
-      // Sorting makes finding reverse edges deterministic and faster
-      std::sort(adj[i].begin(), adj[i].end(),
-                [](const TempEdge& a, const TempEdge& b) {
-                  return a.target < b.target;
-                });
-      // Initialize reverseEdgePtr to -1
-      for (const auto& edge : adj[i])
-        edges.push_back({i, edge.target, -1, edge.weight});
-      ptrs.push_back(edges.size());
+    // Prefix sum for CSR row offsets
+    for (int u = 0; u < nNodes; u++) ptrs[u + 1] += ptrs[u];
+    nEdges = ptrs[nNodes];
+
+    edges.resize(nEdges);
+    std::vector<int> writePos = ptrs;
+
+    // Scatter edges (-1 = directed, -2 = undirected awaiting reverse link)
+    for (const auto& e : rawEdges) {
+      int revTag = e.directed ? -1 : -2;
+      int posU = writePos[e.source]++;
+      edges[posU] = {e.source, e.target, revTag, e.weight};
+
+      if (!e.directed && e.source != e.target) {
+        int posV = writePos[e.target]++;
+        edges[posV] = {e.target, e.source, -2, e.weight};
+      }
     }
 
-    // Linking Reverse Edges
-    for (int i = 0; i < nEdges; i++) {
-      // Optimization: If already linked by its twin, skip
-      if (edges[i].reverseEdgePtr != -1) continue;
+    // Sort each row in-place and link reverse pointers on the fly in O(V + E)
+    std::vector<int> nextMatch(nNodes);
 
-      int source = edges[i].source;
-      int target = edges[i].target;
+    for (int u = 0; u < nNodes; u++) {
+      int start = ptrs[u];
+      int end = ptrs[u + 1];
 
-      // Find the index of edge v -> u
-      for (int j = ptrs[target]; j < ptrs[target + 1]; ++j)
-        if (edges[j].target == source) {
-          edges[i].reverseEdgePtr = j;
-          edges[j].reverseEdgePtr = i;
-          break;
-        }
-      totalWeight = tempTotalWeight;
+      if (end - start > 1)
+        std::sort(edges.begin() + start, edges.begin() + end,
+                  [](const Edge& a, const Edge& b) {
+                    if (a.target != b.target) return a.target < b.target;
+                    bool aDir = (a.reverseEdgePtr == -1);
+                    bool bDir = (b.reverseEdgePtr == -1);
+                    if (aDir != bDir) return aDir < bDir;
+                    return a.weight < b.weight;
+                  });
+
+      nextMatch[u] = end;
+
+      for (int i = start; i < end; i++) {
+        if (i > start && edges[i].target == edges[i - 1].target)
+          parallelEdges = true;
+
+        if (edges[i].reverseEdgePtr == -1) continue;
+
+        int v = edges[i].target;
+        if (v < u) {
+          while (edges[nextMatch[v]].reverseEdgePtr == -1) nextMatch[v]++;
+          int rev = nextMatch[v]++;
+          edges[i].reverseEdgePtr = rev;
+          edges[rev].reverseEdgePtr = i;
+        } 
+        else if (v == u) edges[i].reverseEdgePtr = i;
+        else if (nextMatch[u] == end) nextMatch[u] = i;
+      }
     }
   }
-  
-  // Deep copy of the Graph
-  Graph(const Graph& other) 
-      : ptrs(other.ptrs),
-        edges(other.edges),
-        totalWeight(other.totalWeight),
-        nNodes(other.nNodes),
-        nEdges(other.nEdges) {}
 
-  // Delete Copy/Assignment to prevent accidental expensive copies
-  Graph& operator=(const Graph&) = delete;
+ public:
+  /// @brief Default constructor creating an empty graph.
+  Graph() = default;
 
   /**
-   * @brief Overloads the << operator to print the graph.
-   * @param out The output stream.
-   * @param g The graph to print.
-   * @return The output stream.
+   * @brief Constructs a static CSR graph from raw edge records.
+   * @param rawEdges  Vector of RawEdge entries (supports 'U' and 'D', 0-indexed).
+   * @param numNodes  Total number of vertices in the graph (must be positive).
+   * @param graphName Optional instance identifier.
+   * @throws std::runtime_error If @p numNodes <= 0 or any edge endpoint is out of bounds.
+   */
+  Graph(const std::vector<RawEdge>& rawEdges, int numNodes,
+        std::string graphName = "unnamed") {
+    buildCSR(rawEdges, numNodes, std::move(graphName));
+  }
+
+  /// @brief Default copy constructor (explicit deep copy).
+  Graph(const Graph&) = default;
+
+  /// @brief Default move constructor (zero-cost transfer).
+  Graph(Graph&&) noexcept = default;
+
+  /// @brief Default move assignment operator (zero-cost transfer).
+  Graph& operator=(Graph&&) noexcept = default;
+
+  /// @brief Deleted copy assignment operator to prevent accidental expensive copies.
+  Graph& operator=(const Graph&) = delete;
+
+  // --------------------------------------------------------------------------
+  // Read-Only CSR and Intrinsic Property Accessors
+  // --------------------------------------------------------------------------
+
+  /// @brief Returns the instance name.
+  const std::string& getName() const noexcept { return name; }
+
+  /// @brief Returns the CSR row offset array of size (V + 1).
+  const std::vector<int>& getPtrs() const noexcept { return ptrs; }
+
+  /// @brief Returns the contiguous array of CSR edges.
+  const std::vector<Edge>& getEdges() const noexcept { return edges; }
+
+  /// @brief Returns the number of vertices V.
+  int getNumNodes() const noexcept { return nNodes; }
+
+  /// @brief Returns the number of stored CSR edge entries.
+  int getNumEdges() const noexcept { return nEdges; }
+
+  /// @brief Returns the number of logical edges declared in the instance.
+  int getNumLogicalEdges() const noexcept { return nLogicalEdges; }
+
+  /// @brief Returns the starting CSR index of vertex @p u's adjacency range.
+  int getRowStart(int u) const noexcept { return ptrs[u]; }
+
+  /// @brief Returns the past-the-end CSR index of vertex @p u's adjacency range.
+  int getRowEnd(int u) const noexcept { return ptrs[u + 1]; }
+
+  /**
+   * @brief Returns the number of CSR entries outgoing from vertex @p u.
+   * @details Equals the total degree in undirected graphs, or the out-degree
+   *          plus incident undirected edges in directed/mixed graphs.
+   * @param u 0-indexed vertex ID.
+   * @return int Row length in the CSR array.
+   */
+  int getDegree(int u) const noexcept { return ptrs[u + 1] - ptrs[u]; }
+
+  /// @brief Returns true if the CSR entry at @p edgeIdx is a directed edge ('D').
+  bool isEdgeDirected(int edgeIdx) const noexcept {
+    return edges[edgeIdx].reverseEdgePtr == -1;
+  }
+
+  /// @brief Returns the sum of weights across all logical edges.
+  double getTotalWeight() const noexcept { return totalWeight; }
+
+  /// @brief Returns the minimum logical edge weight (0.0 if the graph has no edges).
+  float getMinEdgeWeight() const noexcept { return minEdgeWeight; }
+
+  /// @brief Returns the maximum logical edge weight (0.0 if the graph has no edges).
+  float getMaxEdgeWeight() const noexcept { return maxEdgeWeight; }
+
+  /// @brief Returns true if all edges in the graph are directed.
+  bool isDirected() const noexcept { return directed; }
+
+  /// @brief Returns true if the graph contains both directed and undirected edges.
+  bool isMixed() const noexcept { return mixed; }
+
+  /// @brief Returns true if any edge weight differs from 1.0.
+  bool isWeighted() const noexcept { return weighted; }
+
+  /// @brief Returns true if any edge has a negative weight.
+  bool hasNegativeWeights() const noexcept { return negativeWeights; }
+
+  /// @brief Returns true if the graph contains at least one self-loop.
+  bool hasSelfLoops() const noexcept { return selfLoops; }
+
+  /// @brief Returns true if any CSR row contains duplicate target vertices.
+  bool hasParallelEdges() const noexcept { return parallelEdges; }
+
+  // --------------------------------------------------------------------------
+  // Stream I/O
+  // --------------------------------------------------------------------------
+
+  /**
+   * @brief Stream extraction operator parsing a `.gph` instance.
+   * @details Expects the whitespace-delimited `.gph` format:
+   * @code
+   *   NAME    <instance_name>
+   *   NODES   <num_nodes>
+   *   EDGES   <num_edges>
+   *   TYPE    SOURCE  TARGET  WEIGHT
+   *   U|D     <u>     <v>     <w>
+   * @endcode   
+   * @param in Input stream containing the graph instance.
+   * @param gph Target Graph object to overwrite via move assignment.
+   * @return std::istream& Reference to the input stream.
+   * @throws std::runtime_error If NODES <= 0, an edge record is malformed, or
+   *                            any vertex index is out of bounds.
+   */
+  friend std::istream& operator>>(std::istream& in, Graph& gph) {
+    std::string graphName = "unnamed";
+    int numNodes = 0;
+    int expectedEdges = 0;
+    std::vector<RawEdge> rawEdges;
+
+    std::string line;
+    bool readingEdges = false;
+
+    while (std::getline(in, line)) {
+      if (line.empty()) continue;
+      std::istringstream iss(line);
+      std::string token;
+      if (!(iss >> token)) continue;
+
+      if (!readingEdges) {
+        if (token == "NAME") {
+          std::string rest;
+          std::getline(iss, rest);
+          size_t first = rest.find_first_not_of(" \t\r");
+          if (first != std::string::npos) {
+            size_t last = rest.find_last_not_of(" \t\r");
+            graphName = rest.substr(first, last - first + 1);
+          }
+        }
+        else if (token == "NODES") iss >> numNodes;
+        else if (token == "EDGES") {
+          if (iss >> expectedEdges && expectedEdges > 0)
+            rawEdges.reserve(static_cast<size_t>(expectedEdges));
+        }
+        else if (token == "TYPE") readingEdges = true;
+      } 
+      else
+        if (token == "U" || token == "D") {
+          int u, v;
+          float w;
+          if (!(iss >> u >> v >> w)) throw std::runtime_error("Malformed edge line: " + line);
+          rawEdges.push_back({u, v, w, token == "D"});
+        }
+    }
+
+    gph = Graph(rawEdges, numNodes, std::move(graphName));
+    return in;
+  }
+
+  /**
+   * @brief Stream insertion operator printing a concise structural summary.
+   * @param out Output stream.
+   * @param g   Graph instance to print.
+   * @return std::ostream& Reference to the output stream.
    */
   friend std::ostream& operator<<(std::ostream& out, const Graph& g) {
-    out << std::endl
-        << "-------------------------------------------------------------------"
-        << std::endl;
-    out << "## Graph implemented as Contiguous Adjacency Lists and CSR"
-        << std::endl;
-    out << "Total Weight: " << g.totalWeight << std::endl;
-
-    out << std::endl << "### Edges of eatch Node" << std::endl;
-    for (int crnt_node = 0; crnt_node < g.nNodes; crnt_node++) {
-      out << "Node " << crnt_node << " ->";
-
-      for (int crnt_edge = g.ptrs[crnt_node]; crnt_edge < g.ptrs[crnt_node + 1];
-           crnt_edge++)
-        out << " {" << "Target " << g.edges[crnt_edge].target << ", Weight "
-            << g.edges[crnt_edge].weight << "}";
-
-      out << ";" << std::endl;
-    }
-    out << "-------------------------------------------------------------------"
-        << std::endl;
-
+    const auto oldFlags = out.flags();
+    const auto oldPrec = out.precision();
+    out << "===================================================================\n";
+    out << "Graph: " << g.name << " | V=" << g.nNodes
+        << " | E_logical=" << g.nLogicalEdges << " | E_csr=" << g.nEdges << "\n";
+    out << std::fixed << std::setprecision(4)
+        << "Weights: Total=" << g.totalWeight
+        << " | Min=" << g.minEdgeWeight
+        << " | Max=" << g.maxEdgeWeight << "\n";
+    out << "Type: "
+        << (g.mixed ? "Mixed" : (g.directed ? "Directed" : "Undirected"))
+        << " | Weighted=" << g.weighted
+        << " | NegWeights=" << g.negativeWeights
+        << " | SelfLoops=" << g.selfLoops
+        << " | Parallel=" << g.parallelEdges << "\n";
+    out << "===================================================================\n";
+    out.flags(oldFlags);
+    out.precision(oldPrec);
     return out;
   }
 };
 
-//---------------- Helper Functions ----------------
-
-/**
- * @brief Checks if the graph contains only non-negative weights.
- * @param g a Graph obj
- * @return true if the graph has a negative weight, false if not.
- */
-inline bool hasNegativeWeights(const Graph& g) {
-  for (const auto& edge : g.edges)
-    if (edge.weight < 0) return true;
-  return false;
-}
-
-/**
- * @brief Checks if the graph is connected using BFS.
- * @param g a Graph obj.
- * @return true if the graph is connected, false if not.
- */
-inline bool isGraphConnected(const Graph& g) {
-  int count = 0;
-  std::vector<bool> visited(g.nNodes, false);
-  std::queue<int> q;
-
-  visited[0] = true;
-  q.push(0);
-  count++;
-
-  const auto& ptr = g.ptrs;
-  const auto& edges = g.edges;
-
-  while (!q.empty()) {
-    int u = q.front();
-    q.pop();
-
-    for (int i = ptr[u]; i < ptr[u + 1]; ++i)
-      if (!visited[edges[i].target]) {
-        visited[edges[i].target] = true;
-        count++;
-        q.push(edges[i].target);
-      }
-  }
-
-  return count == g.nNodes;
-}
-
-#endif
+#endif  // GRAPH_HPP

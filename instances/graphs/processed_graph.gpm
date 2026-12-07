@@ -1,0 +1,49 @@
+# GPM v1 | Graph & Precomputed Topological Metrics
+# NodeFlags bitmask: 1=HUB, 2=LEAF, 4=ARTICULATION
+# EdgeFlags bitmask: 1=BRIDGE | Edge directed iff reverseEdgePtr == -1
+
+[GRAPH]
+name	instance_01
+nNodes	500
+nEdges	2400
+nLogicalEdges	1200
+totalWeight	18420.5
+minEdgeWeight	1
+maxEdgeWeight	95
+directed	0
+mixed	0
+weighted	1
+negativeWeights	0
+selfLoops	0
+parallelEdges	0
+
+[GLOBAL]
+computedTier	3
+nComponents	1
+giantComponentId	0
+giantComponentFraction	1
+isBipartite	0
+avgDegree	4.8
+maxDegree	19
+...
+
+[DEGREE_DIST]
+k	p_k	C_k
+0	0	0
+1	0.04	0
+...
+
+[COMPONENTS]
+id	nNodes	nEdges	totalWeight	isGiant	density	...
+0	500	1200	18420.5	1	0.009619238476953907	...
+
+[NODES]
+id	degree	inDegree	outDegree	strength	avgEdgeWeight	minEdgeWeight	maxEdgeWeight	componentId	flags	clusteringCoeff	avgNeighborDegree	communityId	betweenness	avgDistance	eccentricity
+0	6	6	6	41.5	6.91666651	2	14	0	0	0.2	5.833333333333333	2	118.4	3.91	7
+...
+
+[EDGES]
+source	target	reverseEdgePtr	weight	flags
+0	12	84	5.5	0
+0	19	141	2	1
+...

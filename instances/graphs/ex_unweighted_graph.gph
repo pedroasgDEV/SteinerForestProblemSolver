@@ -1,0 +1,8 @@
+NAME	ex_unweighted_graph
+NODES	4
+EDGES	4
+TYPE	SOURCE	TARGET	WEIGHT
+U	0	1	1
+U	1	2	1
+U	2	3	1
+U	3	0	1
