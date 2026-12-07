@@ -12,6 +12,8 @@ set(SOURCES
     "tests/graph.cpp"
     "tests/graphMetrics.cpp"
     "tests/graphIO.cpp"
+    "tests/biddijkstra.cpp"
+    "tests/dsu.cpp"
 )
 
 add_executable(steiner_forest ${SOURCES})

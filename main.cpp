@@ -42,8 +42,8 @@ int main(int argc, char** argv) {
   bool flag_test_graph = false;
   bool flag_test_metrics = false;
   bool flag_test_io = false;
-  // bool flag_test_DSU = false;
-  // bool flag_test_bidijkstra = false;
+  bool flag_test_DSU = false;
+  bool flag_test_bidijkstra = false;
   // bool flag_test_SFP = false;
 
   app.add_flag("--test", flag_test_all, "Runs all available tests");
@@ -53,9 +53,9 @@ int main(int argc, char** argv) {
                "Runs only the GraphMetrics tests");
   app.add_flag("--test-io", flag_test_io,
                "Runs only the GraphIO (.gpm) serialization tests");
-  // app.add_flag("--test-DSU", flag_test_DSU, "Runs only the DSU struct tests");
-  // app.add_flag("--test-dijkstra", flag_test_bidijkstra,
-  //              "Runs only the Bidirectional Dijkstra algorithm tests");
+  app.add_flag("--test-DSU", flag_test_DSU, "Runs only the DSU struct tests");
+  app.add_flag("--test-dijkstra", flag_test_bidijkstra,
+               "Runs only the Bidirectional Dijkstra algorithm tests");
   // app.add_flag("--test-sfp", flag_test_SFP,
   //              "Runs only the Steiner Forest Problem implementation tests");
 
@@ -118,16 +118,20 @@ int main(int argc, char** argv) {
   CLI11_PARSE(app, argc, argv);
 
   // Test Mode
-  if (flag_test_all || flag_test_graph || flag_test_metrics || flag_test_io) {
+  if (flag_test_all || flag_test_graph || flag_test_metrics || flag_test_io || flag_test_DSU || flag_test_bidijkstra) {
     if (flag_test_all) {
       graphTests();
       graphMetricsTests();
       graphIOTests();
+      bidirectionalDijkstraTests();
+      dsuTests();
       return 0;
     }
     if (flag_test_graph) graphTests();
     if (flag_test_metrics) graphMetricsTests();
     if (flag_test_io) graphIOTests();
+    if (flag_test_bidijkstra) bidirectionalDijkstraTests();
+    if (flag_test_DSU) dsuTests();
     return 0;
   }
 

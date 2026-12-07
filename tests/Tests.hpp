@@ -6,8 +6,8 @@
 void graphTests();
 void graphMetricsTests();
 void graphIOTests();
-//void dsuTests();
+void dsuTests();
 //void steinerForestTests();
-//void BidirectionalDijkstraTests();
+void bidirectionalDijkstraTests();
 
 #endif
